@@ -1,9 +1,7 @@
 use std::{
     error::Error,
     fmt,
-    ops::{
-        Bound, Range as StdRange, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive,
-    },
+    ops::{Bound, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive},
 };
 
 use bytes::BytesMut;
@@ -13,15 +11,15 @@ use crate::{FromSql, IsNull, Kind, ToSql, Type};
 
 /// A Postgres range.
 #[derive(Debug)]
-pub enum Range<T> {
+pub enum PgRange<Idx> {
     /// An empty range.
     Empty,
     /// A nonempty range.
     Nonempty {
         /// The lower bound.
-        lower: Bound<T>,
+        lower: Bound<Idx>,
         /// The upper bound.
-        upper: Bound<T>,
+        upper: Bound<Idx>,
     },
 }
 
@@ -49,67 +47,67 @@ impl fmt::Display for RangeConversionError {
 
 impl Error for RangeConversionError {}
 
-impl<T> From<StdRange<T>> for Range<T> {
-    fn from(value: StdRange<T>) -> Self {
-        Range::Nonempty {
+impl<Idx> From<Range<Idx>> for PgRange<Idx> {
+    fn from(value: Range<Idx>) -> Self {
+        PgRange::Nonempty {
             lower: Bound::Included(value.start),
             upper: Bound::Excluded(value.end),
         }
     }
 }
 
-impl<T> From<RangeInclusive<T>> for Range<T> {
-    fn from(value: RangeInclusive<T>) -> Self {
+impl<Idx> From<RangeInclusive<Idx>> for PgRange<Idx> {
+    fn from(value: RangeInclusive<Idx>) -> Self {
         let (lower, upper) = value.into_inner();
-        Range::Nonempty {
+        PgRange::Nonempty {
             lower: Bound::Included(lower),
             upper: Bound::Included(upper),
         }
     }
 }
 
-impl<T> From<RangeFrom<T>> for Range<T> {
-    fn from(value: RangeFrom<T>) -> Self {
-        Range::Nonempty {
+impl<Idx> From<RangeFrom<Idx>> for PgRange<Idx> {
+    fn from(value: RangeFrom<Idx>) -> Self {
+        PgRange::Nonempty {
             lower: Bound::Included(value.start),
             upper: Bound::Unbounded,
         }
     }
 }
 
-impl<T> From<RangeTo<T>> for Range<T> {
-    fn from(value: RangeTo<T>) -> Self {
-        Range::Nonempty {
+impl<Idx> From<RangeTo<Idx>> for PgRange<Idx> {
+    fn from(value: RangeTo<Idx>) -> Self {
+        PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Excluded(value.end),
         }
     }
 }
 
-impl<T> From<RangeToInclusive<T>> for Range<T> {
-    fn from(value: RangeToInclusive<T>) -> Self {
-        Range::Nonempty {
+impl<Idx> From<RangeToInclusive<Idx>> for PgRange<Idx> {
+    fn from(value: RangeToInclusive<Idx>) -> Self {
+        PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Included(value.end),
         }
     }
 }
 
-impl<T> From<RangeFull> for Range<T> {
+impl<Idx> From<RangeFull> for PgRange<Idx> {
     fn from(_: RangeFull) -> Self {
-        Range::Nonempty {
+        PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Unbounded,
         }
     }
 }
 
-impl<T> TryFrom<Range<T>> for StdRange<T> {
+impl<Idx> TryFrom<PgRange<Idx>> for Range<Idx> {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Included(start),
                 upper: Bound::Excluded(end),
             } => Ok(start..end),
@@ -118,12 +116,12 @@ impl<T> TryFrom<Range<T>> for StdRange<T> {
     }
 }
 
-impl<T> TryFrom<Range<T>> for RangeInclusive<T> {
+impl<Idx> TryFrom<PgRange<Idx>> for RangeInclusive<Idx> {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Included(start),
                 upper: Bound::Included(end),
             } => Ok(start..=end),
@@ -132,12 +130,12 @@ impl<T> TryFrom<Range<T>> for RangeInclusive<T> {
     }
 }
 
-impl<T> TryFrom<Range<T>> for RangeFrom<T> {
+impl<Idx> TryFrom<PgRange<Idx>> for RangeFrom<Idx> {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Included(start),
                 upper: Bound::Unbounded,
             } => Ok(start..),
@@ -146,12 +144,12 @@ impl<T> TryFrom<Range<T>> for RangeFrom<T> {
     }
 }
 
-impl<T> TryFrom<Range<T>> for RangeTo<T> {
+impl<Idx> TryFrom<PgRange<Idx>> for RangeTo<Idx> {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Unbounded,
                 upper: Bound::Excluded(end),
             } => Ok(..end),
@@ -160,12 +158,12 @@ impl<T> TryFrom<Range<T>> for RangeTo<T> {
     }
 }
 
-impl<T> TryFrom<Range<T>> for RangeToInclusive<T> {
+impl<Idx> TryFrom<PgRange<Idx>> for RangeToInclusive<Idx> {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Unbounded,
                 upper: Bound::Included(end),
             } => Ok(..=end),
@@ -174,12 +172,12 @@ impl<T> TryFrom<Range<T>> for RangeToInclusive<T> {
     }
 }
 
-impl<T> TryFrom<Range<T>> for RangeFull {
+impl<Idx> TryFrom<PgRange<Idx>> for RangeFull {
     type Error = RangeConversionError;
 
-    fn try_from(value: Range<T>) -> Result<Self, Self::Error> {
+    fn try_from(value: PgRange<Idx>) -> Result<Self, Self::Error> {
         match value {
-            Range::Nonempty {
+            PgRange::Nonempty {
                 lower: Bound::Unbounded,
                 upper: Bound::Unbounded,
             } => Ok(..),
@@ -188,32 +186,51 @@ impl<T> TryFrom<Range<T>> for RangeFull {
     }
 }
 
-impl<'a, T: FromSql<'a>> FromSql<'a> for Range<T> {
+impl<'a, Idx: FromSql<'a>> FromSql<'a> for Range<Idx> {
     fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
-        let member_type = match *ty.kind() {
-            Kind::Range(ref member) => member,
+        let ty = match *ty.kind() {
+            Kind::Range(ref ty) => ty,
             _ => panic!("expected range type"),
         };
+        postgres_protocol::types::range_from_sql(raw).and_then(|r| match r {
+            postgres_protocol::types::Range::Nonempty(
+                RangeBound::Inclusive(Some(lower)),
+                RangeBound::Exclusive(Some(upper)),
+            ) => Ok(Idx::from_sql(ty, lower)?..Idx::from_sql(ty, upper)?),
+            _ => Err(RangeConversionError::new("Range").into()),
+        })
+    }
 
+    fn accepts(ty: &Type) -> bool {
+        matches!(*ty.kind(), Kind::Range(ref inner) if Idx::accepts(inner))
+    }
+}
+
+impl<'a, Idx: FromSql<'a>> FromSql<'a> for PgRange<Idx> {
+    fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
+        let ty = match *ty.kind() {
+            Kind::Range(ref ty) => ty,
+            _ => panic!("expected range type"),
+        };
         postgres_protocol::types::range_from_sql(raw).and_then(|r| {
             Ok(match r {
-                postgres_protocol::types::Range::Empty => Range::Empty,
-                postgres_protocol::types::Range::Nonempty(lower, upper) => Range::Nonempty {
+                postgres_protocol::types::Range::Empty => PgRange::Empty,
+                postgres_protocol::types::Range::Nonempty(lower, upper) => PgRange::Nonempty {
                     lower: match lower {
                         RangeBound::Inclusive(Some(lower)) => {
-                            Bound::Included(T::from_sql(member_type, lower)?)
+                            Bound::Included(Idx::from_sql(ty, lower)?)
                         }
                         RangeBound::Exclusive(Some(lower)) => {
-                            Bound::Excluded(T::from_sql(member_type, lower)?)
+                            Bound::Excluded(Idx::from_sql(ty, lower)?)
                         }
                         _ => Bound::Unbounded,
                     },
                     upper: match upper {
                         RangeBound::Inclusive(Some(upper)) => {
-                            Bound::Included(T::from_sql(member_type, upper)?)
+                            Bound::Included(Idx::from_sql(ty, upper)?)
                         }
                         RangeBound::Exclusive(Some(upper)) => {
-                            Bound::Excluded(T::from_sql(member_type, upper)?)
+                            Bound::Excluded(Idx::from_sql(ty, upper)?)
                         }
                         _ => Bound::Unbounded,
                     },
@@ -223,44 +240,71 @@ impl<'a, T: FromSql<'a>> FromSql<'a> for Range<T> {
     }
 
     fn accepts(ty: &Type) -> bool {
-        match *ty.kind() {
-            Kind::Range(ref inner) => T::accepts(inner),
-            _ => false,
-        }
+        matches!(*ty.kind(), Kind::Range(ref inner) if Idx::accepts(inner))
     }
 }
 
-impl<T: ToSql> ToSql for Range<T> {
+impl<Idx: ToSql> ToSql for Range<Idx> {
     fn to_sql(&self, ty: &Type, w: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
-        let member_type = match *ty.kind() {
-            Kind::Range(ref member) => member,
+        let ty = match *ty.kind() {
+            Kind::Range(ref ty) => ty,
             _ => panic!("expected range type"),
         };
+        postgres_protocol::types::range_to_sql(
+            |w| {
+                self.start
+                    .to_sql(ty, w)
+                    .map(postgres_protocol::IsNull::from)
+                    .map(RangeBound::Inclusive)
+            },
+            |w| {
+                self.end
+                    .to_sql(ty, w)
+                    .map(postgres_protocol::IsNull::from)
+                    .map(RangeBound::Exclusive)
+            },
+            w,
+        )
+        .map(|_| IsNull::No)
+    }
 
+    fn accepts(ty: &Type) -> bool {
+        matches!(*ty.kind(), Kind::Range(ref inner) if <&Idx as ToSql>::accepts(inner))
+    }
+
+    to_sql_checked!();
+}
+
+impl<Idx: ToSql> ToSql for PgRange<Idx> {
+    fn to_sql(&self, ty: &Type, w: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+        let ty = match *ty.kind() {
+            Kind::Range(ref ty) => ty,
+            _ => panic!("expected range type"),
+        };
         match self {
-            Range::Empty => {
+            PgRange::Empty => {
                 postgres_protocol::types::empty_range_to_sql(w);
                 Ok(())
             }
-            Range::Nonempty { lower, upper } => postgres_protocol::types::range_to_sql(
+            PgRange::Nonempty { lower, upper } => postgres_protocol::types::range_to_sql(
                 |w| match lower {
                     Bound::Included(lower) => lower
-                        .to_sql(member_type, w)
+                        .to_sql(ty, w)
                         .map(postgres_protocol::IsNull::from)
                         .map(RangeBound::Inclusive),
                     Bound::Excluded(lower) => lower
-                        .to_sql(member_type, w)
+                        .to_sql(ty, w)
                         .map(postgres_protocol::IsNull::from)
                         .map(RangeBound::Exclusive),
                     Bound::Unbounded => Ok(RangeBound::Unbounded),
                 },
                 |w| match upper {
                     Bound::Included(upper) => upper
-                        .to_sql(member_type, w)
+                        .to_sql(ty, w)
                         .map(postgres_protocol::IsNull::from)
                         .map(RangeBound::Inclusive),
                     Bound::Excluded(upper) => upper
-                        .to_sql(member_type, w)
+                        .to_sql(ty, w)
                         .map(postgres_protocol::IsNull::from)
                         .map(RangeBound::Exclusive),
                     Bound::Unbounded => Ok(RangeBound::Unbounded),
@@ -272,10 +316,7 @@ impl<T: ToSql> ToSql for Range<T> {
     }
 
     fn accepts(ty: &Type) -> bool {
-        match *ty.kind() {
-            Kind::Range(ref inner) => <&T as ToSql>::accepts(inner),
-            _ => false,
-        }
+        matches!(*ty.kind(), Kind::Range(ref inner) if <&Idx as ToSql>::accepts(inner))
     }
 
     to_sql_checked!();
@@ -285,83 +326,83 @@ impl<T: ToSql> ToSql for Range<T> {
 mod tests {
     use std::ops::Bound;
 
-    use super::Range;
+    use super::PgRange;
 
     #[test]
     fn from_std_range() {
-        let range: Range<i32> = (1..10).into();
+        let range: PgRange<i32> = (1..10).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Included(1)));
                 assert!(matches!(upper, Bound::Excluded(10)));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn from_std_range_inclusive() {
-        let range: Range<i32> = (1..=10).into();
+        let range: PgRange<i32> = (1..=10).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Included(1)));
                 assert!(matches!(upper, Bound::Included(10)));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn from_std_range_from() {
-        let range: Range<i32> = (1..).into();
+        let range: PgRange<i32> = (1..).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Included(1)));
                 assert!(matches!(upper, Bound::Unbounded));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn from_std_range_to() {
-        let range: Range<i32> = (..10).into();
+        let range: PgRange<i32> = (..10).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Unbounded));
                 assert!(matches!(upper, Bound::Excluded(10)));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn from_std_range_to_inclusive() {
-        let range: Range<i32> = (..=10).into();
+        let range: PgRange<i32> = (..=10).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Unbounded));
                 assert!(matches!(upper, Bound::Included(10)));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn from_std_range_full() {
-        let range: Range<i32> = (..).into();
+        let range: PgRange<i32> = (..).into();
         match range {
-            Range::Nonempty { lower, upper } => {
+            PgRange::Nonempty { lower, upper } => {
                 assert!(matches!(lower, Bound::Unbounded));
                 assert!(matches!(upper, Bound::Unbounded));
             }
-            Range::Empty => panic!("unexpected empty range"),
+            PgRange::Empty => panic!("unexpected empty range"),
         }
     }
 
     #[test]
     fn into_std_range() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Included(1),
             upper: Bound::Excluded(10),
         };
@@ -371,7 +412,7 @@ mod tests {
 
     #[test]
     fn into_std_range_inclusive() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Included(1),
             upper: Bound::Included(10),
         };
@@ -381,7 +422,7 @@ mod tests {
 
     #[test]
     fn into_std_range_from() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Included(1),
             upper: Bound::Unbounded,
         };
@@ -391,7 +432,7 @@ mod tests {
 
     #[test]
     fn into_std_range_to() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Excluded(10),
         };
@@ -401,7 +442,7 @@ mod tests {
 
     #[test]
     fn into_std_range_to_inclusive() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Included(10),
         };
@@ -411,7 +452,7 @@ mod tests {
 
     #[test]
     fn into_std_range_full() {
-        let range: Range<i32> = Range::Nonempty {
+        let range: PgRange<i32> = PgRange::Nonempty {
             lower: Bound::Unbounded,
             upper: Bound::Unbounded,
         };
@@ -420,7 +461,7 @@ mod tests {
 
     #[test]
     fn into_std_range_error() {
-        let range = Range::Nonempty {
+        let range = PgRange::Nonempty {
             lower: Bound::Included(1),
             upper: Bound::Included(10),
         };

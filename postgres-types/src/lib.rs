@@ -194,7 +194,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub use range::Range;
+pub use range::PgRange;
 
 #[cfg(feature = "derive")]
 pub use postgres_derive::{FromSql, ToSql};
