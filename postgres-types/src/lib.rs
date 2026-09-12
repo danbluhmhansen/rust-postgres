@@ -191,7 +191,6 @@ use std::error::Error;
 use std::fmt;
 use std::hash::BuildHasher;
 use std::net::IpAddr;
-use std::ops::Bound;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -315,6 +314,7 @@ extern crate time_02 as time;
 mod pg_lsn;
 #[doc(hidden)]
 pub mod private;
+mod range;
 mod special;
 mod type_gen;
 
@@ -623,37 +623,6 @@ impl<'a, T: FromSql<'a>> FromSql<'a> for Vec<T> {
             Kind::Array(ref inner) => T::accepts(inner),
             _ => false,
         }
-    }
-}
-
-impl<'a, Idx: FromSql<'a>> FromSql<'a> for Range<Idx> {
-    fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
-        let member_type = match *ty.kind() {
-            Kind::Range(ref member) => member,
-            _ => panic!("expected range type"),
-        };
-        match types::range_from_sql(raw)? {
-            Range::Empty => Ok(Range::Empty),
-            Range::Nonempty(lower, upper) => Ok(Range::Nonempty(
-                convert_range_bound(member_type, lower)?,
-                convert_range_bound(member_type, upper)?,
-            )),
-        }
-    }
-
-    fn accepts(ty: &Type) -> bool {
-        matches!(*ty.kind(), Kind::Range(ref inner) if Idx::accepts(inner))
-    }
-}
-
-fn convert_range_bound<'a, Idx: FromSql<'a>>(
-    member_type: &Type,
-    bound: Bound<Option<&'a [u8]>>,
-) -> Result<Bound<Idx>, Box<dyn Error + Sync + Send>> {
-    match bound {
-        Bound::Unbounded => Ok(Bound::Unbounded),
-        Bound::Included(value) => Ok(Bound::Included(Idx::from_sql_nullable(member_type, value)?)),
-        Bound::Excluded(value) => Ok(Bound::Excluded(Idx::from_sql_nullable(member_type, value)?)),
     }
 }
 
@@ -1126,51 +1095,6 @@ impl<T: ToSql> ToSql for Box<T> {
     to_sql_checked!();
 }
 
-impl<Idx: ToSql> ToSql for Range<Idx> {
-    fn to_sql(
-        &self,
-        ty: &Type,
-        out: &mut BytesMut,
-    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
-        let member_type = match *ty.kind() {
-            Kind::Range(ref member) => member,
-            _ => panic!("expected range type"),
-        };
-        match self {
-            Range::Empty => {
-                types::empty_range_to_sql(out);
-                Ok(IsNull::No)
-            }
-            Range::Nonempty(lower, upper) => {
-                types::range_to_sql(
-                    |buf| encode_range_bound(lower, member_type, buf),
-                    |buf| encode_range_bound(upper, member_type, buf),
-                    out,
-                )?;
-                Ok(IsNull::No)
-            }
-        }
-    }
-
-    fn accepts(ty: &Type) -> bool {
-        matches!(*ty.kind(), Kind::Range(ref inner) if Idx::accepts(inner))
-    }
-
-    to_sql_checked!();
-}
-
-fn encode_range_bound<Idx: ToSql>(
-    bound: &Bound<Idx>,
-    member_type: &Type,
-    buf: &mut BytesMut,
-) -> Result<Bound<IsNull>, Box<dyn Error + Sync + Send>> {
-    match bound {
-        Bound::Unbounded => Ok(Bound::Unbounded),
-        Bound::Included(value) => Ok(Bound::Included(value.to_sql(member_type, buf)?)),
-        Bound::Excluded(value) => Ok(Bound::Excluded(value.to_sql(member_type, buf)?)),
-    }
-}
-
 impl<T: ToSql> ToSql for Box<[T]> {
     fn to_sql(&self, ty: &Type, w: &mut BytesMut) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         <&[T] as ToSql>::to_sql(&&**self, ty, w)
@@ -1414,88 +1338,5 @@ where
     #[inline]
     fn borrow_to_sql(&self) -> &dyn ToSql {
         self
-    }
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    fn range_round_trip(ty: &Type, value: &Range<i32>) -> Range<i32> {
-        let mut buf = BytesMut::new();
-        assert!(matches!(value.to_sql(ty, &mut buf).unwrap(), IsNull::No));
-        Range::<i32>::from_sql(ty, &buf).unwrap()
-    }
-
-    #[test]
-    fn range_accepts() {
-        assert!(<Range<i32> as ToSql>::accepts(&Type::INT4_RANGE));
-        assert!(<Range<i32> as FromSql>::accepts(&Type::INT4_RANGE));
-        assert!(!<Range<i32> as ToSql>::accepts(&Type::INT8_RANGE));
-        assert!(!<Range<i32> as FromSql>::accepts(&Type::INT8_RANGE));
-        assert!(!<Range<i32> as ToSql>::accepts(&Type::INT4));
-        assert!(<Range<i64> as ToSql>::accepts(&Type::INT8_RANGE));
-
-        let custom = Type::new(
-            "floatrange".to_string(),
-            12345,
-            Kind::Range(Type::FLOAT8),
-            "public".to_string(),
-        );
-        assert!(<Range<f64> as ToSql>::accepts(&custom));
-        assert!(<Range<f64> as FromSql>::accepts(&custom));
-        assert!(!<Range<i32> as FromSql>::accepts(&custom));
-    }
-
-    #[test]
-    fn range_round_trips() {
-        let cases = [
-            Range::Empty,
-            Range::Nonempty(Bound::Included(1), Bound::Excluded(10)),
-            Range::Nonempty(Bound::Excluded(1), Bound::Included(10)),
-            Range::Nonempty(Bound::Unbounded, Bound::Excluded(10)),
-            Range::Nonempty(Bound::Included(1), Bound::Unbounded),
-            Range::Nonempty(Bound::Unbounded, Bound::Unbounded),
-        ];
-        for value in &cases {
-            assert_eq!(&range_round_trip(&Type::INT4_RANGE, value), value);
-        }
-    }
-
-    #[test]
-    fn range_null_bound_is_strict() {
-        let mut buf = BytesMut::new();
-        types::range_to_sql(
-            |_| Ok(Bound::Included(IsNull::Yes)),
-            |_| Ok(Bound::Unbounded),
-            &mut buf,
-        )
-        .unwrap();
-
-        assert!(<Range<i32> as FromSql>::from_sql(&Type::INT4_RANGE, &buf).is_err());
-
-        assert_eq!(
-            <Range<Option<i32>> as FromSql>::from_sql(&Type::INT4_RANGE, &buf).unwrap(),
-            Range::Nonempty(Bound::Included(None), Bound::Unbounded)
-        );
-    }
-
-    #[test]
-    fn range_option_none_bound_round_trip() {
-        let value: Range<Option<i32>> =
-            Range::Nonempty(Bound::Included(None), Bound::Excluded(Some(5)));
-        let mut buf = BytesMut::new();
-        value.to_sql(&Type::INT4_RANGE, &mut buf).unwrap();
-        assert_eq!(
-            <Range<Option<i32>> as FromSql>::from_sql(&Type::INT4_RANGE, &buf).unwrap(),
-            value
-        );
-    }
-
-    #[test]
-    fn range_wrong_type() {
-        let value: Range<i32> = Range::Nonempty(Bound::Included(1), Bound::Included(2));
-        let mut buf = BytesMut::new();
-        assert!(value.to_sql_checked(&Type::INT8_RANGE, &mut buf).is_err());
     }
 }

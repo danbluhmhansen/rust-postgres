@@ -313,6 +313,78 @@ fn range_unbounded() {
 }
 
 #[test]
+fn std_range_conversions() {
+    assert_eq!(
+        Range::from(1..10),
+        Range::Nonempty(Bound::Included(1), Bound::Excluded(10))
+    );
+    assert_eq!(
+        Range::from(1..),
+        Range::Nonempty(Bound::Included(1), Bound::Unbounded)
+    );
+    assert_eq!(
+        Range::from(..10),
+        Range::Nonempty(Bound::Unbounded, Bound::Excluded(10))
+    );
+    assert_eq!(
+        Range::<i32>::from(..),
+        Range::Nonempty(Bound::Unbounded, Bound::Unbounded)
+    );
+    assert_eq!(
+        Range::from(1..=10),
+        Range::Nonempty(Bound::Included(1), Bound::Included(10))
+    );
+    assert_eq!(
+        Range::from(..=10),
+        Range::Nonempty(Bound::Unbounded, Bound::Included(10))
+    );
+}
+
+#[test]
+fn std_range_try_from_conversions() {
+    use std::ops::{RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive};
+
+    assert_eq!(
+        std::ops::Range::try_from(Range::Nonempty(Bound::Included(1), Bound::Excluded(10)))
+            .unwrap(),
+        1..10
+    );
+    assert_eq!(
+        RangeFrom::try_from(Range::Nonempty(Bound::Included(1), Bound::Unbounded)).unwrap(),
+        1..
+    );
+    assert_eq!(
+        RangeTo::try_from(Range::Nonempty(Bound::Unbounded, Bound::Excluded(10))).unwrap(),
+        ..10
+    );
+    assert_eq!(
+        RangeFull::try_from(Range::<i32>::Nonempty(Bound::Unbounded, Bound::Unbounded,)).unwrap(),
+        ..
+    );
+    assert_eq!(
+        RangeInclusive::try_from(Range::Nonempty(Bound::Included(1), Bound::Included(10))).unwrap(),
+        1..=10
+    );
+    assert_eq!(
+        RangeToInclusive::try_from(Range::Nonempty(Bound::Unbounded, Bound::Included(10))).unwrap(),
+        ..=10
+    );
+
+    // Empty ranges convert to nothing.
+    assert!(std::ops::Range::<i32>::try_from(Range::Empty).is_err());
+    assert!(RangeFull::try_from(Range::<i32>::Empty).is_err());
+
+    // Mismatched bound shapes are rejected.
+    assert!(
+        RangeInclusive::try_from(Range::Nonempty(Bound::Included(1), Bound::Excluded(10))).is_err()
+    );
+    assert!(
+        std::ops::Range::<i32>::try_from(Range::Nonempty(Bound::Unbounded, Bound::Unbounded))
+            .is_err()
+    );
+}
+
+#[test]
 fn range_null_bound() {
     // A bounded NULL (len -1) is preserved at the protocol layer.
     let mut buf = BytesMut::new();

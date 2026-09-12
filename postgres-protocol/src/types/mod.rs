@@ -791,6 +791,145 @@ pub enum Range<Idx> {
     Nonempty(Bound<Idx>, Bound<Idx>),
 }
 
+impl<Idx> From<std::ops::Range<Idx>> for Range<Idx> {
+    /// Converts a `start..end` range to `[start, end)`.
+    #[inline]
+    fn from(range: std::ops::Range<Idx>) -> Self {
+        Range::Nonempty(Bound::Included(range.start), Bound::Excluded(range.end))
+    }
+}
+
+impl<Idx> From<std::ops::RangeFrom<Idx>> for Range<Idx> {
+    /// Converts a `start..` range to `[start, unbounded)`.
+    #[inline]
+    fn from(range: std::ops::RangeFrom<Idx>) -> Self {
+        Range::Nonempty(Bound::Included(range.start), Bound::Unbounded)
+    }
+}
+
+impl<Idx> From<std::ops::RangeTo<Idx>> for Range<Idx> {
+    /// Converts a `..end` range to `(unbounded, end)`.
+    #[inline]
+    fn from(range: std::ops::RangeTo<Idx>) -> Self {
+        Range::Nonempty(Bound::Unbounded, Bound::Excluded(range.end))
+    }
+}
+
+impl<Idx> From<std::ops::RangeFull> for Range<Idx> {
+    /// Converts `..` to `(unbounded, unbounded)`.
+    #[inline]
+    fn from(_: std::ops::RangeFull) -> Self {
+        Range::Nonempty(Bound::Unbounded, Bound::Unbounded)
+    }
+}
+
+impl<Idx> From<std::ops::RangeInclusive<Idx>> for Range<Idx> {
+    /// Converts a `start..=end` range to `[start, end]`.
+    #[inline]
+    fn from(range: std::ops::RangeInclusive<Idx>) -> Self {
+        let (start, end) = range.into_inner();
+        Range::Nonempty(Bound::Included(start), Bound::Included(end))
+    }
+}
+
+impl<Idx> From<std::ops::RangeToInclusive<Idx>> for Range<Idx> {
+    /// Converts a `..=end` range to `(unbounded, end]`.
+    #[inline]
+    fn from(range: std::ops::RangeToInclusive<Idx>) -> Self {
+        Range::Nonempty(Bound::Unbounded, Bound::Included(range.end))
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::Range<Idx> {
+    type Error = &'static str;
+    /// Converts `[start, end)` to `start..end`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::Range"),
+            Range::Nonempty(Bound::Included(start), Bound::Excluded(end)) => Ok(start..end),
+            _ => Err("unexpected bounds for std::ops::Range"),
+        }
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::RangeFrom<Idx> {
+    type Error = &'static str;
+    /// Converts `[start, unbounded)` to `start..`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::RangeFrom"),
+            Range::Nonempty(Bound::Included(start), Bound::Unbounded) => Ok(start..),
+            _ => Err("unexpected bounds for std::ops::RangeFrom"),
+        }
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::RangeTo<Idx> {
+    type Error = &'static str;
+    /// Converts `(unbounded, end)` to `..end`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::RangeTo"),
+            Range::Nonempty(Bound::Unbounded, Bound::Excluded(end)) => Ok(..end),
+            _ => Err("unexpected bounds for std::ops::RangeTo"),
+        }
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::RangeFull {
+    type Error = &'static str;
+    /// Converts `(unbounded, unbounded)` to `..`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::RangeFull"),
+            Range::Nonempty(Bound::Unbounded, Bound::Unbounded) => Ok(..),
+            _ => Err("unexpected bounds for std::ops::RangeFull"),
+        }
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::RangeInclusive<Idx> {
+    type Error = &'static str;
+    /// Converts `[start, end]` to `start..=end`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::RangeInclusive"),
+            Range::Nonempty(Bound::Included(start), Bound::Included(end)) => Ok(start..=end),
+            _ => Err("unexpected bounds for std::ops::RangeInclusive"),
+        }
+    }
+}
+
+impl<Idx> TryFrom<Range<Idx>> for std::ops::RangeToInclusive<Idx> {
+    type Error = &'static str;
+    /// Converts `(unbounded, end]` to `..=end`.
+    ///
+    /// Fails if the range is empty or has any other bound shape.
+    #[inline]
+    fn try_from(range: Range<Idx>) -> Result<Self, Self::Error> {
+        match range {
+            Range::Empty => Err("empty range cannot be converted to std::ops::RangeToInclusive"),
+            Range::Nonempty(Bound::Unbounded, Bound::Included(end)) => Ok(..=end),
+            _ => Err("unexpected bounds for std::ops::RangeToInclusive"),
+        }
+    }
+}
+
 /// Serializes a point value.
 #[inline]
 pub fn point_to_sql(x: f64, y: f64, buf: &mut BytesMut) {
