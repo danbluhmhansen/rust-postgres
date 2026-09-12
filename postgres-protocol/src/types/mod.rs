@@ -6,6 +6,7 @@ use std::boxed::Box as StdBox;
 use std::error::Error;
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::ops::Bound;
 use std::str;
 
 use crate::{FromUsize, IsNull, Lsn, Oid, write_nullable};
@@ -675,23 +676,23 @@ pub fn range_to_sql<F, G>(
     buf: &mut BytesMut,
 ) -> Result<(), StdBox<dyn Error + Sync + Send>>
 where
-    F: FnOnce(&mut BytesMut) -> Result<RangeBound<IsNull>, StdBox<dyn Error + Sync + Send>>,
-    G: FnOnce(&mut BytesMut) -> Result<RangeBound<IsNull>, StdBox<dyn Error + Sync + Send>>,
+    F: FnOnce(&mut BytesMut) -> Result<Bound<IsNull>, StdBox<dyn Error + Sync + Send>>,
+    G: FnOnce(&mut BytesMut) -> Result<Bound<IsNull>, StdBox<dyn Error + Sync + Send>>,
 {
     let tag_idx = buf.len();
     buf.put_u8(0);
     let mut tag = 0;
 
     match write_bound(lower, buf)? {
-        RangeBound::Inclusive(()) => tag |= RANGE_LOWER_INCLUSIVE,
-        RangeBound::Exclusive(()) => {}
-        RangeBound::Unbounded => tag |= RANGE_LOWER_UNBOUNDED,
+        Bound::Included(()) => tag |= RANGE_LOWER_INCLUSIVE,
+        Bound::Excluded(()) => {}
+        Bound::Unbounded => tag |= RANGE_LOWER_UNBOUNDED,
     }
 
     match write_bound(upper, buf)? {
-        RangeBound::Inclusive(()) => tag |= RANGE_UPPER_INCLUSIVE,
-        RangeBound::Exclusive(()) => {}
-        RangeBound::Unbounded => tag |= RANGE_UPPER_UNBOUNDED,
+        Bound::Included(()) => tag |= RANGE_UPPER_INCLUSIVE,
+        Bound::Excluded(()) => {}
+        Bound::Unbounded => tag |= RANGE_UPPER_UNBOUNDED,
     }
 
     buf[tag_idx] = tag;
@@ -702,17 +703,17 @@ where
 fn write_bound<F>(
     bound: F,
     buf: &mut BytesMut,
-) -> Result<RangeBound<()>, StdBox<dyn Error + Sync + Send>>
+) -> Result<Bound<()>, StdBox<dyn Error + Sync + Send>>
 where
-    F: FnOnce(&mut BytesMut) -> Result<RangeBound<IsNull>, StdBox<dyn Error + Sync + Send>>,
+    F: FnOnce(&mut BytesMut) -> Result<Bound<IsNull>, StdBox<dyn Error + Sync + Send>>,
 {
     let base = buf.len();
     buf.put_i32(0);
 
     let (null, ret) = match bound(buf)? {
-        RangeBound::Inclusive(null) => (Some(null), RangeBound::Inclusive(())),
-        RangeBound::Exclusive(null) => (Some(null), RangeBound::Exclusive(())),
-        RangeBound::Unbounded => (None, RangeBound::Unbounded),
+        Bound::Included(null) => (Some(null), Bound::Included(())),
+        Bound::Excluded(null) => (Some(null), Bound::Excluded(())),
+        Bound::Unbounded => (None, Bound::Unbounded),
     };
 
     match null {
@@ -727,16 +728,6 @@ where
     }
 
     Ok(ret)
-}
-
-/// One side of a range.
-pub enum RangeBound<T> {
-    /// An inclusive bound.
-    Inclusive(T),
-    /// An exclusive bound.
-    Exclusive(T),
-    /// No bound.
-    Unbounded,
 }
 
 /// Deserializes a range value.
@@ -767,9 +758,9 @@ fn read_bound<'a>(
     tag: u8,
     unbounded: u8,
     inclusive: u8,
-) -> Result<RangeBound<Option<&'a [u8]>>, StdBox<dyn Error + Sync + Send>> {
+) -> Result<Bound<Option<&'a [u8]>>, StdBox<dyn Error + Sync + Send>> {
     if tag & unbounded != 0 {
-        Ok(RangeBound::Unbounded)
+        Ok(Bound::Unbounded)
     } else {
         let len = buf.read_i32::<BigEndian>()?;
         let value = if len < 0 {
@@ -782,9 +773,9 @@ fn read_bound<'a>(
         };
 
         if tag & inclusive != 0 {
-            Ok(RangeBound::Inclusive(value))
+            Ok(Bound::Included(value))
         } else {
-            Ok(RangeBound::Exclusive(value))
+            Ok(Bound::Excluded(value))
         }
     }
 }
@@ -794,7 +785,7 @@ pub enum Range<'a> {
     /// An empty range.
     Empty,
     /// A nonempty range.
-    Nonempty(RangeBound<Option<&'a [u8]>>, RangeBound<Option<&'a [u8]>>),
+    Nonempty(Bound<Option<&'a [u8]>>, Bound<Option<&'a [u8]>>),
 }
 
 /// Serializes a point value.
