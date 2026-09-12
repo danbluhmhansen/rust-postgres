@@ -2,7 +2,7 @@ use crate::client::{InnerClient, Responses};
 use crate::codec::FrontendMessage;
 use crate::connection::RequestMessages;
 use crate::prepare::get_type;
-use crate::types::{BorrowToSql, IsNull};
+use crate::types::BorrowToSql;
 use crate::{Column, Error, Portal, Row, Statement};
 use bytes::{Bytes, BytesMut};
 use fallible_iterator::FallibleIterator;
@@ -313,13 +313,13 @@ where
         statement_name,
         param_formats,
         params.into_iter().enumerate(),
-        |(idx, (param, ty)), buf| match param.borrow_to_sql().to_sql_checked(&ty, buf) {
-            Ok(IsNull::No) => Ok(postgres_protocol::IsNull::No),
-            Ok(IsNull::Yes) => Ok(postgres_protocol::IsNull::Yes),
-            Err(e) => {
-                error_idx = idx;
-                Err(e)
-            }
+        |(idx, (param, ty)), buf| {
+            param
+                .borrow_to_sql()
+                .to_sql_checked(&ty, buf)
+                .inspect_err(|_| {
+                    error_idx = idx;
+                })
         },
         Some(1),
         buf,

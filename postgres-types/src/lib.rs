@@ -202,6 +202,9 @@ pub use crate::serde_json_1::Json;
 use crate::type_gen::{Inner, Other};
 
 #[doc(inline)]
+pub use postgres_protocol::IsNull;
+
+#[doc(inline)]
 pub use postgres_protocol::Oid;
 
 #[doc(inline)]
@@ -824,14 +827,6 @@ impl<'a> FromSql<'a> for IpAddr {
     accepts!(INET);
 }
 
-/// An enum representing the nullability of a Postgres value.
-pub enum IsNull {
-    /// The value is NULL.
-    Yes,
-    /// The value is not NULL.
-    No,
-}
-
 /// A trait for types that can be converted into Postgres values.
 ///
 /// # Types
@@ -1020,10 +1015,7 @@ impl<T: ToSql> ToSql for &[T] {
             Some(dimension),
             member_type.oid(),
             self.iter(),
-            |e, w| match e.to_sql(member_type, w)? {
-                IsNull::No => Ok(postgres_protocol::IsNull::No),
-                IsNull::Yes => Ok(postgres_protocol::IsNull::Yes),
-            },
+            |e, w| e.to_sql(member_type, w),
             w,
         )?;
         Ok(IsNull::No)
