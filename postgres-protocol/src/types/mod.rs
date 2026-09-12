@@ -732,7 +732,9 @@ where
 
 /// Deserializes a range value.
 #[inline]
-pub fn range_from_sql(mut buf: &[u8]) -> Result<Range<'_>, StdBox<dyn Error + Sync + Send>> {
+pub fn range_from_sql(
+    mut buf: &[u8],
+) -> Result<Range<Option<&[u8]>>, StdBox<dyn Error + Sync + Send>> {
     let tag = buf.read_u8()?;
 
     if tag == RANGE_EMPTY {
@@ -781,11 +783,12 @@ fn read_bound<'a>(
 }
 
 /// A Postgres range.
-pub enum Range<'a> {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Range<Idx> {
     /// An empty range.
     Empty,
     /// A nonempty range.
-    Nonempty(Bound<Option<&'a [u8]>>, Bound<Option<&'a [u8]>>),
+    Nonempty(Bound<Idx>, Bound<Idx>),
 }
 
 /// Serializes a point value.

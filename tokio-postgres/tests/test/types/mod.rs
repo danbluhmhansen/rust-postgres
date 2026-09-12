@@ -5,10 +5,13 @@ use std::f32;
 use std::f64;
 use std::fmt;
 use std::net::IpAddr;
+use std::ops::Bound;
 use std::result;
 use std::str::FromStr;
 use std::time::{Duration, UNIX_EPOCH};
-use tokio_postgres::types::{FromSql, FromSqlOwned, IsNull, Kind, PgLsn, ToSql, Type, WrongType};
+use tokio_postgres::types::{
+    FromSql, FromSqlOwned, IsNull, Kind, PgLsn, Range, ToSql, Type, WrongType,
+};
 
 use crate::connect;
 use bytes::BytesMut;
@@ -478,6 +481,33 @@ async fn test_slice_wrong_type() {
         Some(e) if e.is::<WrongType>() => {}
         _ => panic!("Unexpected error {:?}", err),
     };
+}
+
+#[tokio::test]
+async fn test_range_params() {
+    // Only canonical int4range forms are used: discrete ranges are
+    // canonicalized by the server to lower-inclusive, upper-exclusive,
+    // so e.g. '(1,10]' would come back as '[2,11)'.
+    test_type(
+        "INT4RANGE",
+        &[
+            (
+                Range::Nonempty(Bound::Included(1), Bound::Excluded(10)),
+                "'[1,10)'",
+            ),
+            (
+                Range::Nonempty(Bound::Unbounded, Bound::Excluded(10)),
+                "'(,10)'",
+            ),
+            (
+                Range::Nonempty(Bound::Included(1), Bound::Unbounded),
+                "'[1,)'",
+            ),
+            (Range::Nonempty(Bound::Unbounded, Bound::Unbounded), "'(,)'"),
+            (Range::Empty, "'empty'"),
+        ],
+    )
+    .await;
 }
 
 #[tokio::test]

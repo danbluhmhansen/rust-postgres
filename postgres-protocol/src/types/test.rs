@@ -257,3 +257,77 @@ fn ltxtquery_wrong_version() {
 
     assert!(ltree_from_sql(query.as_slice()).is_err())
 }
+
+#[test]
+fn range_empty() {
+    let mut buf = BytesMut::new();
+    empty_range_to_sql(&mut buf);
+    assert_eq!(range_from_sql(&buf).unwrap(), Range::Empty);
+}
+
+#[test]
+fn range_bounded() {
+    let mut buf = BytesMut::new();
+    range_to_sql(
+        |buf| {
+            int4_to_sql(1, buf);
+            Ok(Bound::Included(IsNull::No))
+        },
+        |buf| {
+            int4_to_sql(10, buf);
+            Ok(Bound::Excluded(IsNull::No))
+        },
+        &mut buf,
+    )
+    .unwrap();
+
+    match range_from_sql(&buf).unwrap() {
+        Range::Nonempty(lower, upper) => {
+            assert_eq!(lower, Bound::Included(Some(&[0, 0, 0, 1][..])));
+            assert_eq!(upper, Bound::Excluded(Some(&[0, 0, 0, 10][..])));
+        }
+        Range::Empty => panic!("expected nonempty range"),
+    }
+}
+
+#[test]
+fn range_unbounded() {
+    let mut buf = BytesMut::new();
+    range_to_sql(
+        |_| Ok(Bound::Unbounded),
+        |buf| {
+            int4_to_sql(10, buf);
+            Ok(Bound::Included(IsNull::No))
+        },
+        &mut buf,
+    )
+    .unwrap();
+
+    match range_from_sql(&buf).unwrap() {
+        Range::Nonempty(lower, upper) => {
+            assert_eq!(lower, Bound::Unbounded);
+            assert_eq!(upper, Bound::Included(Some(&[0, 0, 0, 10][..])));
+        }
+        Range::Empty => panic!("expected nonempty range"),
+    }
+}
+
+#[test]
+fn range_null_bound() {
+    // A bounded NULL (len -1) is preserved at the protocol layer.
+    let mut buf = BytesMut::new();
+    range_to_sql(
+        |_| Ok(Bound::Included(IsNull::Yes)),
+        |_| Ok(Bound::Unbounded),
+        &mut buf,
+    )
+    .unwrap();
+
+    match range_from_sql(&buf).unwrap() {
+        Range::Nonempty(lower, upper) => {
+            assert_eq!(lower, Bound::Included(None));
+            assert_eq!(upper, Bound::Unbounded);
+        }
+        Range::Empty => panic!("expected nonempty range"),
+    }
+}
